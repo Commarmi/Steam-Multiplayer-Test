@@ -37,7 +37,14 @@ func configurar_panel(datos_jugador: OnlinePlayer, soy_el_host: bool, id_del_hos
 		player_background.modulate = Color.WHITE # Color normal por defecto
 		
 	# 3. Mostrar botón de Kick SOLO si YO soy el host, y este panel NO es el mío
-	if soy_el_host and mi_steam_id != Steam.getSteamID():
+	nombre_player.clip_text = true
+	nombre_player.custom_minimum_size.x = 110
+	nombre_player.tooltip_text = datos_jugador.nombre
+	kick.text = "Expulsar"
+	if not NetworkManager.active_game.is_empty():
+		ready_l.text = " Host " if datos_jugador.peer_id == 1 else " En juego "
+		Ready.modulate = ColorHost if datos_jugador.peer_id == 1 else ColorReady
+	if soy_el_host and datos_jugador.peer_id != 1:
 		kick.visible = true
 	else:
 		kick.visible = false

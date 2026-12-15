@@ -10,35 +10,29 @@ class_name PlayersContainer
 
 
 func _ready():
-	
 	NetworkManager.player_list_updated.connect(actualizar_lista_jugadores)
-	var soy_host = multiplayer.is_server()
-	kick_all.visible=soy_host
+	var confirm := ConfirmationDialog.new()
+	confirm.title = "Expulsar al resto de jugadores"
+	confirm.dialog_text = "¿Expulsar a todos los demás jugadores de la sala?"
+	confirm.ok_button_text = "Expulsar"
+	confirm.cancel_button_text = "Cancelar"
+	add_child(confirm)
+	confirm.confirmed.connect(NetworkManager.kick_all)
+	kick_all.text = "Expulsar a todos"
+	kick_all.pressed.connect(func(): confirm.popup_centered())
 	actualizar_lista_jugadores()
 
-
-# ==============================================================================
-# LÓGICA DE JUGADORES
-# ==============================================================================
 func actualizar_lista_jugadores() -> void:
-	# Seguridad
-	if multiplayer.multiplayer_peer == null:
-		n_players.text = "0"
-		return
-
 	for child in player_list.get_children():
+		player_list.remove_child(child)
 		child.queue_free()
-	
-	var id_del_host = Steam.getLobbyOwner(NetworkManager.current_lobby_id)
-	var soy_host = multiplayer.is_server()
-	
-	n_players.text = str(NetworkManager.connected_players.size())
-	
-	for steam_id in NetworkManager.connected_players:
-		var datos_jugador: OnlinePlayer = NetworkManager.connected_players[steam_id]
-		
-		var nuevo_panel = player_container_template.duplicate()
-		nuevo_panel.visible = true 
-		player_list.add_child(nuevo_panel)
-		
-		nuevo_panel.configurar_panel(datos_jugador, soy_host, id_del_host)
+	var roster := NetworkManager.connected_players
+	var host := NetworkManager.is_host()
+	kick_all.visible = host and roster.size() > 1
+	n_players.text = str(roster.size()) + "/4"
+	var owner_profile := NetworkManager._profile(1)
+	for id in roster:
+		var row = player_container_template.duplicate()
+		row.visible = true
+		player_list.add_child(row)
+		row.configurar_panel(roster[id], host, owner_profile.steam_id if owner_profile else 0)

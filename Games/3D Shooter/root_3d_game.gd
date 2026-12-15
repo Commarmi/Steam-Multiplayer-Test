@@ -3,61 +3,60 @@ class_name Root3dGame
 
 @onready var contenedor_jugadores = $Players
 var player_scene = preload("uid://bn7lxkjl8npq0")
-var NPlayers:int=0
+
 @export var PuntosDeSpawn:Array[PuntoSpawnBase3D]
-var Players:Array[Player3D]
 
-func _ready():
-	# Comprobamos si somos el Host/Servidor
-	
+
+func _ready() -> void:
+	if multiplayer.is_server() and NetworkManager.connected_players.is_empty():
+		NetworkManager._register_self_player()
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	NetworkManager.world_loaded(self)
+
+func install_players(ids: Array, positions: Dictionary) -> Dictionary:
+	var snapshot := {}
+	for id in ids:
+		var profile := NetworkManager._profile(id)
+		if not profile: continue
+		var key := str(profile.steam_id)
+		var actor = contenedor_jugadores.get_node_or_null(key)
+		if actor == null:
+			actor = player_scene.instantiate()
+			actor.name = key
+			var start: Vector3 = positions[id] if positions.has(id) else _spawn_point()
+			actor.position = contenedor_jugadores.to_local(start)
+			contenedor_jugadores.add_child(actor)
+		elif actor.get_multiplayer_authority() != id:
+			actor.set_multiplayer_authority(id)
+			actor.Id = id
+			actor.camera.current = actor.is_multiplayer_authority()
+		snapshot[id] = actor.global_position
+	return snapshot
+
+func _spawn_point() -> Vector3:
+	for point in PuntosDeSpawn:
+		if point.IsAvailable():
+			point.InitCode()
+			return point.global_position
+	return PuntosDeSpawn[0].global_position if not PuntosDeSpawn.is_empty() else global_position
+
+func enable_movement(ids: Array) -> void:
 	if multiplayer.is_server():
-		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-		# 1. Si la lista está vacía (estamos jugando solos o testeando)
-		if NetworkManager.connected_players.is_empty():
-			# Sacamos nuestra propia ID de red (siempre será 1 aquí)
-			var mi_peer_id = multiplayer.get_unique_id()
-			# Sacamos nuestro Steam ID (o inventamos uno si Steam falla)
-			var mi_steam_id = 1
-			if Engine.has_singleton("Steam"): 
-				mi_steam_id = Steam.getSteamID()
-				var mi_nombre = Steam.getPersonaName()
-				
-				# Creamos un OnlinePlayer temporal para que no dé error al leer el nombre
-				var perfil_temp = OnlinePlayer.new()
-				perfil_temp.nombre = mi_nombre
-				perfil_temp.peer_id = mi_peer_id
-				perfil_temp.steam_id = mi_steam_id
-				NetworkManager.connected_players[mi_steam_id] = perfil_temp
-			
-			# Pasamos AMBAS IDs
-			spawnear_jugador(mi_steam_id, mi_peer_id)
-			
-		# 2. Si la lista SÍ tiene jugadores (partida multijugador normal)
-		else:
-			for steam_id in NetworkManager.connected_players:
-				# Buscamos el ID de red real guardado en tu clase OnlinePlayer
-				var godot_peer_id = NetworkManager.connected_players[steam_id].peer_id
-				
-				# Pasamos AMBAS IDs
-				spawnear_jugador(steam_id, godot_peer_id)
+		for id in ids:
+			if id != 1: $Acensor/MultiplayerSynchronizer.set_visibility_for(id, true)
+	for actor in contenedor_jugadores.get_children():
+		if not actor.is_multiplayer_authority(): continue
+		var sync: MultiplayerSynchronizer = actor.get_node("MultiplayerSynchronizer")
+		for id in ids:
+			if id != multiplayer.get_unique_id(): sync.set_visibility_for(id, true)
 
-func spawnear_jugador(steam_id: int, godot_peer_id: int):
-	var nuevo_jugador: Player3D = player_scene.instantiate()
-	
-	# 1. Solo le ponemos el STEAM ID como nombre
-	nuevo_jugador.name = str(steam_id)
-	
-	# 2. Lo añadimos al mundo
-	contenedor_jugadores.add_child(nuevo_jugador)
-	
-	for P in PuntosDeSpawn:
-		if P.IsAvailable():
-			nuevo_jugador.global_position=P.GetPosition()
-			break
-	Players.append(nuevo_jugador)
+func stop_replication(id: int) -> void:
+	$PhysicsSync._clients.erase(id)
+	$Acensor/MultiplayerSynchronizer.set_visibility_for(id, false)
+	for actor in contenedor_jugadores.get_children():
+		if actor.is_multiplayer_authority(): actor.get_node("MultiplayerSynchronizer").set_visibility_for(id, false)
 
+func _on_peer_disconnected(id: int) -> void:
+	for actor in contenedor_jugadores.get_children():
+		if actor.Id == id: actor.queue_free()
 
-func _on_peer_disconnected(id_red: int) -> void:
-	for P in Players:if P.Id==id_red:P.queue_free()
-	
-	

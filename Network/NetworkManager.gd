@@ -13,6 +13,49 @@ const GAME_GUID_FILTER = "TestMultiGameV1"
 var peer: SteamMultiplayerPeer = null 
 var current_lobby_id: int = 0
 var connected_players: Dictionary = {}
+var active_game := ""
+var hot_join := true
+var _loaded := {}
+var _ack := {}
+var _removing := {}
+var match_world: Node
+var notice := ""
+
+func is_host() -> bool:
+	var transport := multiplayer.multiplayer_peer
+	return transport != null and transport.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED and multiplayer.is_server()
+
+func set_hot_join(enabled: bool) -> void:
+	if not is_host() or active_game.is_empty(): return
+	hot_join = enabled
+	_publish_lobby()
+	if not multiplayer.get_peers().is_empty(): _join_policy.rpc(enabled)
+	player_list_updated.emit()
+
+@rpc("authority", "reliable")
+func _join_policy(enabled: bool) -> void:
+	hot_join = enabled
+	player_list_updated.emit()
+
+func _publish_lobby() -> void:
+	if not current_lobby_id or not is_host(): return
+	Steam.setLobbyData(current_lobby_id, "match_game", active_game)
+	Steam.setLobbyData(current_lobby_id, "match_state", "waiting" if active_game.is_empty() else "playing")
+	Steam.setLobbyData(current_lobby_id, "hot_join", "1" if hot_join else "0")
+	Steam.setLobbyJoinable(current_lobby_id, active_game.is_empty() or hot_join)
+
+func _clear_match() -> void:
+	active_game = ""
+	hot_join = true
+	_loaded.clear()
+	_ack.clear()
+	_removing.clear()
+	match_world = null
+	player_votes.clear()
+	forced_game = ""
+	MenuPausa.hide()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
 
 func _ready() -> void:
 	MenuPausa=MenuPausa.instantiate()
@@ -24,6 +67,7 @@ func _ready() -> void:
 	Steam.lobby_created.connect(_on_lobby_created)
 	Steam.lobby_match_list.connect(_on_lobby_match_list)
 	Steam.lobby_joined.connect(_on_lobby_joined)
+	Steam.join_requested.connect(_invite_accepted)
 	
 	# Señales de Godot Multiplayer
 	multiplayer.peer_connected.connect(_on_peer_connected)
@@ -37,8 +81,10 @@ func _process(_delta: float) -> void:
 # FUNCIÓN CENTRAL DE LIMPIEZA
 # ==========================================
 func cleanup_network() -> void:
+	_clear_match()
 	print("Limpiando estado de la red...")
 	if multiplayer.multiplayer_peer != null:
+		multiplayer.multiplayer_peer.close()
 		multiplayer.multiplayer_peer = null
 	
 	peer = null
@@ -60,6 +106,9 @@ func start_searching() -> void:
 	Steam.addRequestLobbyListDistanceFilter(Steam.LOBBY_DISTANCE_FILTER_WORLDWIDE)
 	Steam.requestLobbyList()
 
+func _invite_accepted(lobby_id: int, _friend_id: int) -> void:
+	if not current_lobby_id and active_game.is_empty(): join_lobby_by_id(lobby_id)
+
 func join_lobby_by_id(lobby_id: int) -> void:
 	cleanup_network() # Limpiamos antes de unirnos
 	print("Uniéndose al lobby: ", lobby_id)
@@ -79,6 +128,7 @@ func _on_lobby_created(response: int, lobby_id: int) -> void:
 		if error == OK:
 			multiplayer.multiplayer_peer = peer
 			_register_self_player()
+			_publish_lobby()
 			lobby_joined_success.emit() 
 		else:
 			print("Error fatal al crear Host: ", error)
@@ -98,22 +148,28 @@ func _on_lobby_joined(lobby_id: int, _permissions: int, _locked: bool, response:
 		if error == OK:
 			multiplayer.multiplayer_peer = peer
 			print("Cliente esperando conexión P2P...")
-			# ¡Corregido! Ahora avisamos al StarMenu para que haga el cambio de escena seguro
-			lobby_joined_success.emit()
+			# Wait for host admission: lobby or current match, never both.
 
 # ==========================================
 # MIGRACIÓN DE HOST Y DESCONEXIONES
 # ==========================================
 func _on_peer_disconnected(id_red: int) -> void:
+	_loaded.erase(id_red)
+	_ack.erase(id_red)
+	_removing.erase(id_red)
 	# Alguien se fue (o lo echamos). Lo borramos de la lista visual.
 	for s_id in connected_players.keys():
 		if connected_players[s_id].peer_id == id_red:
 			print("Jugador desconectado: ", connected_players[s_id].nombre)
+			player_votes.erase(s_id)
 			connected_players.erase(s_id)
 			break
 	player_list_updated.emit()
 
 func _on_server_disconnected() -> void:
+	if not current_lobby_id:
+		if not active_game.is_empty(): _leave_to_menu("Conexión cerrada")
+		return
 	print("El Host original se ha ido. Comprobando migración...")
 	await get_tree().process_frame # Esperamos un microsegundo a que Steam asigne al nuevo dueño
 	
@@ -134,7 +190,12 @@ func _become_new_host() -> void:
 	var error = peer.create_host(0)
 	if error == OK:
 		multiplayer.multiplayer_peer = peer
+		connected_players.clear()
+		_loaded.clear()
+		_ack.clear()
 		_register_self_player()
+		_publish_lobby()
+		if is_instance_valid(match_world): world_loaded(match_world)
 		print("Ahora eres el anfitrión de la partida.")
 		player_list_updated.emit()
 
@@ -160,79 +221,138 @@ func _register_self_player() -> void:
 	player_list_updated.emit()
 
 func _on_peer_connected(id_red: int) -> void:
-	if multiplayer.is_server():
-		# SOY EL HOST: Alguien nuevo ha entrado. 
-		# Le envío la lista de TODOS los jugadores que ya están en la sala.
-		for s_id in connected_players:
-			var p = connected_players[s_id]
-			recibir_info_existente.rpc_id(id_red, p.steam_id, p.peer_id, p.nombre)
-	else:
-		# SOY EL CLIENTE: Me acabo de conectar al Host (id_red == 1).
-		# Le envío mis datos a TODOS los jugadores de la sala para que me añadan.
-		if id_red == 1:
-			registrar_nuevo_jugador.rpc(Steam.getSteamID(), Steam.getPersonaName())
+	if not multiplayer.is_server() and id_red == 1:
+		registrar_nuevo_jugador.rpc_id(1, Steam.getSteamID(), Steam.getPersonaName())
 
-# El Host llama a esto en el PC del nuevo cliente para enseñarle quién está en la sala
-@rpc("authority", "reliable")
-func recibir_info_existente(steam_id: int, p_id: int, p_name: String) -> void:
-	if not connected_players.has(steam_id):
-		var nuevo_jugador = OnlinePlayer.new()
-		nuevo_jugador.configurar(steam_id, p_id, p_name)
-		connected_players[steam_id] = nuevo_jugador
-		player_list_updated.emit()
+func _profile(id: int) -> OnlinePlayer:
+	for p in connected_players.values():
+		if p.peer_id == id: return p
+	return null
 
-# El nuevo cliente llama a esto en los PCs de todos los demás para presentarse
-@rpc("any_peer", "call_local", "reliable")
+@rpc("any_peer", "call_remote", "reliable")
 func registrar_nuevo_jugador(steam_id: int, p_name: String) -> void:
-	var sender_peer_id = multiplayer.get_remote_sender_id()
-	
-	if not connected_players.has(steam_id):
-		var nuevo_jugador = OnlinePlayer.new()
-		nuevo_jugador.configurar(steam_id, sender_peer_id, p_name)
-		connected_players[steam_id] = nuevo_jugador
-		player_list_updated.emit()
-# ==========================================
-# FUNCIONES DE ADMINISTRACIÓN (KICK)
-# ==========================================
+	if not is_host(): return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender <= 1 or _profile(sender) or _removing.has(sender): return
+	if peer != null:
+		steam_id = peer.get_steam_id_for_peer_id(sender)
+		var member := false
+		for i in Steam.getNumLobbyMembers(current_lobby_id):
+			if Steam.getLobbyMemberByIndex(current_lobby_id, i) == steam_id: member = true
+		if not member:
+			_reject(sender, "No perteneces a esta sala")
+			return
+	if steam_id <= 0 or connected_players.has(steam_id) or connected_players.size() >= 4 or (not active_game.is_empty() and not hot_join):
+		_reject(sender, "La partida no admite más jugadores")
+		return
+	var profile := OnlinePlayer.new()
+	profile.configurar(steam_id, sender, p_name.left(48))
+	connected_players[steam_id] = profile
+	var rows := []
+	for p in connected_players.values(): rows.append([p.steam_id, p.peer_id, p.nombre, p.is_ready])
+	for p in connected_players.values():
+		if p.peer_id != 1: _roster.rpc_id(p.peer_id, rows, hot_join)
+	player_list_updated.emit()
+	_admitted.rpc_id(sender, active_game)
+
+@rpc("authority", "reliable")
+func _roster(rows: Array, allow_join: bool) -> void:
+	connected_players.clear()
+	for row in rows:
+		var player := OnlinePlayer.new()
+		player.configurar(row[0], row[1], row[2])
+		player.is_ready = row[3]
+		connected_players[row[0]] = player
+	hot_join = allow_join
+	player_list_updated.emit()
+
+@rpc("authority", "reliable")
+func _admitted(game: String) -> void:
+	if game.is_empty(): lobby_joined_success.emit()
+	elif game == active_game and is_instance_valid(match_world): world_loaded(match_world)
+	else: iniciar_partida_rpc(game)
+
+# First enter the map, then create avatars, then enable movement replication.
+func world_loaded(world: Node) -> void:
+	match_world = world
+	if is_host(): _mark_loaded(1)
+	else: _map_ready.rpc_id(1, active_game)
+
+@rpc("any_peer", "reliable")
+func _map_ready(game: String) -> void:
+	if is_host() and game == active_game: _mark_loaded(multiplayer.get_remote_sender_id())
+
+func _mark_loaded(id: int) -> void:
+	if not _profile(id) or _removing.has(id): return
+	_loaded[id] = true
+	if not _loaded.has(1) or not is_instance_valid(match_world): return
+	var positions: Dictionary = match_world.install_players(_loaded.keys(), {})
+	for target in _loaded:
+		if target != 1: _install.rpc_id(target, positions, match_world.get_node("Escalera").visible, match_world.get_node("Acensor").position)
+	_ack[1] = true
+	_publish_visibility()
+
+@rpc("authority", "reliable")
+func _install(positions: Dictionary, stairs: bool, lift: Vector3) -> void:
+	if not is_instance_valid(match_world): return
+	match_world.get_node("Escalera").visible = stairs
+	match_world.get_node("Acensor").position = lift
+	match_world.install_players(positions.keys(), positions)
+	_installed.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func _installed() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not is_host() or not _loaded.has(id): return
+	_ack[id] = true
+	_publish_visibility()
+
+func _publish_visibility() -> void:
+	_enable_sync(_ack.keys())
+	for id in _ack:
+		if id != 1: _enable_sync.rpc_id(id, _ack.keys())
+
+@rpc("authority", "reliable")
+func _enable_sync(ids: Array) -> void:
+	if is_instance_valid(match_world): match_world.enable_movement(ids)
+
 func kick_player(target_steam_id: int) -> void:
-	if not multiplayer.is_server(): return
-		
-	if connected_players.has(target_steam_id):
-		var jugador: OnlinePlayer = connected_players[target_steam_id]
-		var id_de_red = jugador.peer_id
-		
-		print("Expulsando a: ", jugador.nombre)
-		_force_disconnect_and_leave.rpc_id(id_de_red)
-		
-		# Limpiamos localmente
-		connected_players.erase(target_steam_id)
-		multiplayer.multiplayer_peer.disconnect_peer(id_de_red)
-		player_list_updated.emit()
-		
-		_remove_kicked_player_locally.rpc(target_steam_id)
+	if not is_host() or not connected_players.has(target_steam_id): return
+	var id: int = connected_players[target_steam_id].peer_id
+	if id <= 1 or _removing.has(id): return
+	_reject(id, "El anfitrión te ha expulsado de la partida")
+
+func kick_all() -> void:
+	if not is_host(): return
+	for sid in connected_players.keys(): kick_player(sid)
+
+func _reject(id: int, reason: String) -> void:
+	_removing[id] = true
+	if is_instance_valid(match_world): match_world.stop_replication(id)
+	_force_disconnect_and_leave.rpc_id(id, reason)
+	var transport := multiplayer.multiplayer_peer
+	await get_tree().create_timer(0.45).timeout
+	if transport == multiplayer.multiplayer_peer and _removing.has(id) and id in multiplayer.get_peers():
+		transport.disconnect_peer(id)
 
 @rpc("authority", "reliable")
-func _force_disconnect_and_leave() -> void:
-	print("El Host te ha expulsado de la partida.")
-	if current_lobby_id > 0:
-		Steam.leaveLobby(current_lobby_id)
-	
-	# Usamos la función central de limpieza
-	cleanup_network() 
-	
-	get_tree().change_scene_to_file("uid://bab52ebjkkhah") 
+func _force_disconnect_and_leave(reason: String) -> void:
+	_leave_to_menu.call_deferred(reason)
 
-@rpc("authority", "reliable")
-func _remove_kicked_player_locally(target_steam_id: int) -> void:
-	if connected_players.has(target_steam_id):
-		connected_players.erase(target_steam_id)
-		player_list_updated.emit()
+func _leave_to_menu(reason: String) -> void:
+	notice = reason
+	if current_lobby_id > 0: Steam.leaveLobby(current_lobby_id)
+	cleanup_network()
+	get_tree().change_scene_to_file("uid://bab52ebjkkhah")
 
 # ==========================================
 # GESTIÓN DE ESTADOS (READY)
 # ==========================================
 @rpc("any_peer", "call_local", "reliable")
 func toggle_ready_state(steam_id: int) -> void:
+	if not active_game.is_empty(): return
+	var caller := _profile(multiplayer.get_remote_sender_id())
+	if not caller or caller.steam_id != steam_id: return
 	if connected_players.has(steam_id):
 		var jugador: OnlinePlayer = connected_players[steam_id]
 		jugador.is_ready = not jugador.is_ready
@@ -271,6 +391,9 @@ var forced_game: String = "" # Si el host fuerza un juego, se guarda aquí
 
 @rpc("any_peer", "call_local", "reliable")
 func cast_vote(steam_id: int, game_name: String) -> void:
+	var caller := _profile(multiplayer.get_remote_sender_id())
+	if not active_game.is_empty() or not caller or caller.steam_id != steam_id: return
+	if game_name != "" and not game_name in DirAccess.get_directories_at("res://Games"): return
 	if forced_game != "": return 
 	
 	# Si el nombre del juego está vacío, significa que el jugador retiró su voto
@@ -320,6 +443,7 @@ func PlayerLeave():
 
 @rpc("authority", "call_local", "reliable")
 func iniciar_partida_rpc(nombre_juego: String) -> void:
+	if not active_game.is_empty() or not nombre_juego in DirAccess.get_directories_at("res://Games"): return
 	print("--- INICIANDO PARTIDA: ", nombre_juego, " ---")
 	
 	# 1. Definimos la ruta a la carpeta del juego
@@ -348,6 +472,9 @@ func iniciar_partida_rpc(nombre_juego: String) -> void:
 		# 4. Si lo hemos encontrado, llamamos a tu método
 		if recurso_juego != null:
 			print("Recurso GameClass encontrado. Arrancando...")
+			active_game = nombre_juego
+			_publish_lobby()
+			player_list_updated.emit()
 			recurso_juego.IniciarJuego()
 		else:
 			print("ERROR: No se encontró ningún archivo GameClass en ", ruta_carpeta)
@@ -357,7 +484,12 @@ func iniciar_partida_rpc(nombre_juego: String) -> void:
 
 
 
-func _physics_process(delta):if Input.is_action_just_pressed("Pausa"):AlternarPausa()
+func _physics_process(_delta):
+	if not is_instance_valid(match_world): return
+	if Input.is_action_just_pressed("Pausa"): AlternarPausa()
+	elif Input.is_action_just_pressed("multiplayer_menu"):
+		if MenuPausa.visible: MenuPausa.AlternarEstado()
+		else: MenuPausa.open_multiplayer()
 
 var MenuPausa=preload("uid://b8e41sk5fd26j")
 

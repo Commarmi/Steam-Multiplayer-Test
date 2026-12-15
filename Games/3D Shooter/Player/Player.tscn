@@ -5,7 +5,7 @@
 
 [sub_resource type="CapsuleMesh" id="CapsuleMesh_nj0i7"]
 
-[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_n2t3h"]
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_n2t3h"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_01m4s"]
 albedo_color = Color(0, 0, 0, 1)
@@ -24,6 +24,9 @@ properties/1/replication_mode = 1
 properties/2/path = NodePath(".:rotation")
 properties/2/spawn = true
 properties/2/replication_mode = 1
+properties/3/path = NodePath("Head/CamaraPlayer:rotation:x")
+properties/3/spawn = true
+properties/3/replication_mode = 1
 
 [node name="Player" type="CharacterBody3D" unique_id=352733253]
 transform = Transform3D(-1, 0, 8.74228e-08, 0, 1, 0, -8.74228e-08, 0, -1, 0, 0, 0)
@@ -34,7 +37,7 @@ script = ExtResource("1_01m4s")
 mesh = SubResource("CapsuleMesh_nj0i7")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1596027699]
-shape = SubResource("CapsuleShape3D_n2t3h")
+shape = SubResource("CylinderShape3D_n2t3h")
 
 [node name="Head" type="Node3D" parent="." unique_id=232844532]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.797836, 0)
@@ -62,16 +65,9 @@ billboard = 1
 text = "NombrePlayer"
 
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=1774851149]
+public_visibility = false
 replication_config = SubResource("SceneReplicationConfig_01m4s")
 
 [node name="3DInputHandler" type="Node" parent="." unique_id=1963128122 node_paths=PackedStringArray("P")]
 script = ExtResource("2_3n17f")
 P = NodePath("..")
-
-[node name="FootCast" type="RayCast3D" parent="." unique_id=1734588465]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.96731794, 0)
-target_position = Vector3(0, 0, -1)
-
-[node name="StepCast" type="RayCast3D" parent="." unique_id=1289891945]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.55199116, 0)
-target_position = Vector3(0, 0, -1)

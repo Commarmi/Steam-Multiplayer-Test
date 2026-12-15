@@ -3,7 +3,7 @@ extends Node
 
 @export var player_scene: PackedScene
 
-@onready var game_world: Game = $Game
+@onready var game_world: Gamec = $Game
 @onready var ui_menu: Control = $Control
 @onready var lobby_list: VBoxContainer = $Control/ScrollContainer/ListaPartidas
 

@@ -13,8 +13,8 @@ class_name Interactable
 var nombre_del_metodo: String = ""
 
 # Esta función de Godot nos permite crear propiedades personalizadas en el Inspector
-func _get_property_list() -> Array:
-	var properties = []
+func _get_property_list() -> Array[Dictionary]:
+	var properties: Array[Dictionary] = []
 	var opciones_dropdown = ""
 	
 	if is_instance_valid(nodo_objetivo):

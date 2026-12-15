@@ -1,28 +1,21 @@
 extends CharacterBody3D
 class_name Player3D
 
-var speed
 const WALK_SPEED = 5.0
 const SPRINT_SPEED = 8.0
 const JUMP_VELOCITY = 4.8
 const SENSITIVITY = 0.005
 
-#bob variables
-const BOB_FREQ = 2.4
-const BOB_AMP = 0.08
-var t_bob = 0.0
-
-#fov variables
-const BASE_FOV = 75.0
-const FOV_CHANGE = 1.5
+@export_range(0.05, 0.6, 0.01) var step_height := 0.35
+const STEP_MARGIN := 0.005
+const CAMERA_RESPONSE := 13.0
+var _step_hit := KinematicCollision3D.new()
+@onready var _eye_y: float = $Head/CamaraPlayer.position.y
 
 var gravity = 9.8
 
 @onready var head = $Head
 @onready var camera = $Head/CamaraPlayer
-@onready var FootCast = $FootCast
-@onready var StepCast = $StepCast
-var subiendo_escalon: bool = false
 @onready var InteractCast = $Head/InteractCast
 var Id
 
@@ -35,7 +28,9 @@ func _enter_tree():
 		set_multiplayer_authority(id_de_red_real)
 		Id=id_de_red_real
 func _ready():
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	add_to_group("physics_players")
+	if is_multiplayer_authority() and not NetworkManager.MenuPausa.visible:
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	
 	if is_multiplayer_authority():
 		# 1. SOY EL JUGADOR LOCAL
@@ -49,8 +44,7 @@ func _ready():
 		# Me asigno el nombre a mí mismo
 		Iniciar(mi_nombre)
 		
-		# Le exijo a todos los demás clientes conectados que actualicen MI nombre en sus pantallas
-		rpc("SincronizarNombre", mi_nombre)
+		# El host ya ha enviado el perfil antes de crear este avatar.
 		
 	else:
 		# 2. ES EL CLON DE OTRO JUGADOR
@@ -90,96 +84,61 @@ func _unhandled_input(event):
 		camera.rotate_x(-event.relative.y * SENSITIVITY)
 		camera.rotation.x = clamp(camera.rotation.x, deg_to_rad(-80), deg_to_rad(80))
 
-func _physics_process(delta):
-	
-	
-	
-	if not is_on_floor():
-		velocity.y -= gravity * delta
-	
-func Jump():
+func Jump() -> void:
 	if is_on_floor():
 		velocity.y = JUMP_VELOCITY
 
-func MoveInDirection(D:Vector2, Sprinting:bool, delta:float):
-	if Sprinting:
-		speed = SPRINT_SPEED
+func MoveInDirection(input_dir: Vector2, sprinting: bool, delta: float) -> void:
+	if not is_multiplayer_authority(): return
+	var grounded := is_on_floor() and velocity.y <= 0.0
+	if not is_on_floor(): velocity.y -= gravity * delta
+	var direction: Vector3 = head.global_basis * Vector3(input_dir.x, 0, input_dir.y)
+	var target := direction.limit_length() * (SPRINT_SPEED if sprinting else WALK_SPEED)
+	var horizontal := Vector3(velocity.x, 0, velocity.z)
+	if grounded and not direction.is_zero_approx():
+		horizontal = target
 	else:
-		speed = WALK_SPEED
-		
-	var direction = (head.transform.basis * Vector3(D.x, 0, D.y)).normalized()
-	
-	if is_on_floor():
-		if direction:
-			velocity.x = direction.x * speed
-			velocity.z = direction.z * speed
-		else:
-			velocity.x = lerp(velocity.x, direction.x * speed, delta * 7.0)
-			velocity.z = lerp(velocity.z, direction.z * speed, delta * 7.0)
-	else:
-		velocity.x = lerp(velocity.x, direction.x * speed, delta * 3.0)
-		velocity.z = lerp(velocity.z, direction.z * speed, delta * 3.0)
-	
-	# Head bob
-	#t_bob += delta * velocity.length() * float(is_on_floor())
-	#camera.transform.origin = _headbob(t_bob)
-	
-	# FOV
-	var velocity_clamped = clamp(velocity.length(), 0.5, SPRINT_SPEED * 2)
-	var target_fov = BASE_FOV + FOV_CHANGE * velocity_clamped
-	#camera.fov = lerp(camera.fov, target_fov, delta * 8.0)
-	
-	# --- LÓGICA DE ESCALONES ---
-	# Solo calculamos el step up si nos estamos moviendo y estamos en el suelo
-	if direction.length() > 0 and is_on_floor():
-		aplicar_step_up(direction)
-	
+		var response := 9.0 if grounded else 3.0
+		horizontal = horizontal.lerp(target, 1.0 - exp(-response * delta))
+		if horizontal.length_squared() < 0.0001: horizontal = Vector3.ZERO
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+	var before := global_position.y
+	floor_snap_length = step_height + STEP_MARGIN if grounded else 0.0
+	if grounded and not horizontal.is_zero_approx():
+		_try_step(horizontal * delta)
 	move_and_slide()
-func aplicar_step_up(dir: Vector3) -> void:
-	# Si ya estamos en medio de la animación de subir, no calculamos otra
-	if subiendo_escalon: return 
-	
-	var distancia_centro_a_pies = 1.0 
-	var altura_mis_pies = global_position.y - distancia_centro_a_pies
-	var longitud_rayo = 0.8 
-	
-	FootCast.target_position = FootCast.to_local(FootCast.global_position + dir * longitud_rayo)
-	FootCast.force_raycast_update()
-	
-	if FootCast.is_colliding():
-		
-		# --- SOLUCIÓN 1: IGNORAR RAMPAS ---
-		var normal_pared = FootCast.get_collision_normal()
-		# Si la cara golpeada mira un poco hacia arriba, es una rampa. Salimos.
-		if abs(normal_pared.y) > 0.05:
-			return 
-		
-		StepCast.global_position = global_position + (dir * longitud_rayo) + Vector3(0, 0.5, 0)
-		
-		var destino_abajo = StepCast.global_position + Vector3(0, -2.0, 0)
-		StepCast.target_position = StepCast.to_local(destino_abajo)
-		StepCast.force_raycast_update()
-		
-		if StepCast.is_colliding():
-			var punto_suelo = StepCast.get_collision_point()
-			var diferencia_altura = punto_suelo.y - altura_mis_pies
-			
-			if diferencia_altura > 0.05 and diferencia_altura <= 0.6:
-				
-				# --- SOLUCIÓN 2: SUBIDA SUAVE ---
-				subiendo_escalon = true # Bloqueamos para que no se vuelva loco
-				
-				var tween = create_tween()
-				# Animamos la subida en 0.1 segundos (puedes ajustar este número)
-				tween.tween_property(self, "global_position:y", global_position.y + diferencia_altura, 0.1)
-				
-				# Cuando el Tween termina, volvemos a permitir calcular escalones
-				tween.finished.connect(func(): subiendo_escalon = false)
-func _headbob(time) -> Vector3:
-	var pos = Vector3.ZERO
-	pos.y = sin(time * BOB_FREQ) * BOB_AMP
-	pos.x = cos(time * BOB_FREQ / 2) * BOB_AMP
-	return pos
+	# Suavizar la vista local, nunca la posición física replicada.
+	if grounded and is_on_floor():
+		var rise := global_position.y - before
+		if absf(rise) > STEP_MARGIN and absf(rise) <= step_height + STEP_MARGIN:
+			camera.position.y = clampf(camera.position.y - rise, _eye_y - step_height, _eye_y + step_height)
+	camera.position.y = lerpf(camera.position.y, _eye_y, 1.0 - exp(-CAMERA_RESPONSE * delta))
+	for i in get_slide_collision_count():
+		var hit := get_slide_collision(i)
+		var body := hit.get_collider()
+		if body is NetworkRigidBody3D and direction.dot(hit.get_normal()) < -0.3:
+			body.request_push()
+
+# Barrer el volumen real: obstáculo, espacio superior, avance y apoyo.
+# move_and_slide consume el desplazamiento horizontal una sola vez.
+func _try_step(motion: Vector3) -> void:
+	var start := global_transform
+	if not test_move(start, motion, _step_hit): return
+	var walkable := cos(floor_max_angle)
+	if _step_hit.get_normal().y >= walkable or not _step_hit.get_collider() is StaticBody3D: return
+	var up := Vector3.UP * (step_height + STEP_MARGIN)
+	if test_move(start, up, _step_hit): up = _step_hit.get_travel()
+	if up.y <= STEP_MARGIN: return
+	var raised := start.translated(up)
+	if test_move(raised, motion): return
+	if not test_move(raised.translated(motion), -up, _step_hit): return
+	if _step_hit.get_normal().y < walkable or not _step_hit.get_collider() is StaticBody3D: return
+	var rise := up.y + _step_hit.get_travel().y
+	if rise <= STEP_MARGIN or rise > step_height + safe_margin: return
+	var lift := Vector3.UP * minf(up.y, rise + STEP_MARGIN)
+	if not test_move(start.translated(lift), motion):
+		global_position += lift
 
 func Interactuar():
 	if InteractCast.is_colliding():
@@ -187,7 +146,9 @@ func Interactuar():
 		
 		
 		# 1. Comprobamos si el objeto golpeado directamente es interactuable
-		if objeto_golpeado is Interactable:
+		if objeto_golpeado is NetworkRigidBody3D:
+			objeto_golpeado.request_push()
+		elif objeto_golpeado is Interactable:
 			objeto_golpeado.activar.rpc()
 			
 		# 2. ¡AQUÍ ESTABA EL ERROR! Usamos 'elif' en lugar de 'else:if'

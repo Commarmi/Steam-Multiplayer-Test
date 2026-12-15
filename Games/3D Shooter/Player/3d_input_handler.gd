@@ -2,20 +2,17 @@ extends Node
 
 @export var P: Player3D
 
-func _physics_process(delta):
-	# 1. ¡EL ESCUDO MULTIJUGADOR!
-	# Si este script se está ejecutando en el clon de otro jugador, 
-	# ignoramos los inputs (hacemos un "return" para salir de la función).
-	
-	if not is_multiplayer_authority():
-		
+func _physics_process(delta: float) -> void:
+	if not is_multiplayer_authority(): return
+	if NetworkManager.MenuPausa.visible:
+		P.MoveInDirection(Vector2.ZERO, false, delta)
 		return
-	
-	# 2. Solo el dueño real del personaje llegará a esta parte del código.
-	var input_dir: Vector2 = Input.get_vector("Derecha", "Izquierda", "Abajo", "Arriva")
-	var Sprinting: bool = Input.is_action_pressed("Control")
-	
-	P.MoveInDirection(input_dir, Sprinting, delta)
-	
-	if Input.is_action_pressed("Ataque"):P.Interactuar()
-	if Input.is_action_just_pressed("Espacio"):P.Jump()
+	var input_dir := Input.get_vector("Izquierda", "Derecha", "Arriva", "Abajo")
+	if Input.is_action_just_pressed("Espacio"): P.Jump()
+	P.MoveInDirection(input_dir, Input.is_action_pressed("Control"), delta)
+	if Input.is_action_just_pressed("grab_item"):
+		ItemSpawner.toggle_grab()
+	elif Input.is_action_just_pressed("spawn_cube") and not ItemSpawner.held_item():
+		ItemSpawner.spawn(ItemSpawner.CUBE, true)
+	elif Input.is_action_pressed("Ataque") and not ItemSpawner.held_item():
+		P.Interactuar()

@@ -78,13 +78,13 @@ layout_mode = 2
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
 size_flags_horizontal = 6
-text = "Search"
+text = "Buscar partidas"
 
 [node name="Host" type="Button" parent="PanelContainer/VBoxContainer" unique_id=836721687]
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
 size_flags_horizontal = 6
-text = "Host"
+text = "Crear sala"
 
 [connection signal="pressed" from="PanelContainer/VBoxContainer/Search" to="." method="_on_search_pressed"]
 [connection signal="pressed" from="PanelContainer/VBoxContainer/Host" to="." method="_on_host_pressed"]
