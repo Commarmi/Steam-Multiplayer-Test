@@ -59,4 +59,3 @@ func stop_replication(id: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	for actor in contenedor_jugadores.get_children():
 		if actor.Id == id: actor.queue_free()
-

@@ -42,21 +42,23 @@ shape = SubResource("CylinderShape3D_n2t3h")
 [node name="Head" type="Node3D" parent="." unique_id=232844532]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.797836, 0)
 
-[node name="CamaraPlayer" type="Camera3D" parent="Head" unique_id=315390766]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.13204098, 0)
+[node name="Head2" type="Node3D" parent="Head" unique_id=1996691537]
 
-[node name="CSGBox3D" type="CSGBox3D" parent="Head" unique_id=1584260014]
+[node name="CSGBox3D" type="CSGBox3D" parent="Head/Head2" unique_id=1584260014]
 transform = Transform3D(0.7125773, 0, 0, 0, 0.35357296, 0, 0, 0, 1.2394197, 0, -0.23036933, -0.2923802)
 material_override = SubResource("StandardMaterial3D_01m4s")
 size = Vector3(1, 1, 0.52819824)
 
-[node name="InteractCast" type="RayCast3D" parent="Head" unique_id=961795172]
+[node name="InteractCast" type="RayCast3D" parent="Head/Head2" unique_id=961795172]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.23704612, 0)
 target_position = Vector3(0, 0, -5)
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="Head" unique_id=1905967368]
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Head/Head2" unique_id=1905967368]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0.39946717, 0)
 mesh = SubResource("TextMesh_01m4s")
+
+[node name="CamaraPlayer" type="Camera3D" parent="Head/Head2" unique_id=315390766]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.13204098, 0)
 
 [node name="Label3D" type="Label3D" parent="." unique_id=526697949]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 1.1654384, 0)
@@ -65,8 +67,8 @@ billboard = 1
 text = "NombrePlayer"
 
 [node name="MultiplayerSynchronizer" type="MultiplayerSynchronizer" parent="." unique_id=1774851149]
-public_visibility = false
 replication_config = SubResource("SceneReplicationConfig_01m4s")
+public_visibility = false
 
 [node name="3DInputHandler" type="Node" parent="." unique_id=1963128122 node_paths=PackedStringArray("P")]
 script = ExtResource("2_3n17f")

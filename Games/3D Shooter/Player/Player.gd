@@ -10,15 +10,15 @@ const SENSITIVITY = 0.005
 const STEP_MARGIN := 0.005
 const CAMERA_RESPONSE := 13.0
 var _step_hit := KinematicCollision3D.new()
-@onready var _eye_y: float = $Head/CamaraPlayer.position.y
+
 
 var gravity = 9.8
 
 @onready var head = $Head
-@onready var camera = $Head/CamaraPlayer
-@onready var InteractCast = $Head/InteractCast
+@onready var camera = $Head/Head2/CamaraPlayer
+@onready var InteractCast = $Head/Head2/InteractCast
 var Id
-
+@onready var _eye_y: float = camera.position.y
 
 func _enter_tree():
 	var mi_steam_id = name.to_int()
@@ -76,14 +76,16 @@ func Iniciar(Nombre: String):
 		$MeshInstance3D.mesh = $MeshInstance3D.mesh.duplicate() # <- CRUCIAL
 		$MeshInstance3D.mesh.text = Nombre
 
+@onready var head_2 = $Head/Head2
+
 func _unhandled_input(event):
 	if not is_multiplayer_authority():
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode==2:
 		head.rotate_y(-event.relative.x * SENSITIVITY)
-		camera.rotate_x(-event.relative.y * SENSITIVITY)
-		camera.rotation.x = clamp(camera.rotation.x, deg_to_rad(-80), deg_to_rad(80))
-
+		head_2.rotate_x(-event.relative.y * SENSITIVITY)
+		head_2.rotation.x = clamp(head_2.rotation.x, deg_to_rad(-80), deg_to_rad(80))
+		
 func Jump() -> void:
 	if is_on_floor():
 		velocity.y = JUMP_VELOCITY
