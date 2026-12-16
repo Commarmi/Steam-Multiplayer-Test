@@ -335,7 +335,7 @@ func iniciar_partida_rpc(nombre_juego: String) -> void:
 		while file_name != "":
 			if not dir.current_is_dir():
 				# En juegos exportados, los recursos pueden acabar en .remap
-				if file_name.ends_with(".tres") or file_name.ends_with(".tres.remap"):
+				if file_name.ends_with(".res") or file_name.ends_with(".res.remap"):
 					var ruta_archivo = ruta_carpeta + file_name.replace(".remap", "")
 					var recurso_cargado = load(ruta_archivo)
 					

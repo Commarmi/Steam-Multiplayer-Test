@@ -70,8 +70,10 @@ P = NodePath("..")
 
 [node name="FootCast" type="RayCast3D" parent="." unique_id=1734588465]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.96731794, 0)
-target_position = Vector3(0, 0, -1)
+target_position = Vector3(0, 0, -1.5)
+debug_shape_custom_color = Color(1, 0, 0, 1)
 
 [node name="StepCast" type="RayCast3D" parent="." unique_id=1289891945]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.55199116, 0)
-target_position = Vector3(0, 0, -1)
+target_position = Vector3(0, 0, -1.5)
+debug_shape_custom_color = Color(0, 1, 0.29999995, 1)
