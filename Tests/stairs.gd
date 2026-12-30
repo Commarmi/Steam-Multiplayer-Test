@@ -85,6 +85,14 @@ func _ready():
 	check(player.is_on_floor() and player.position.y > 1.31, "32 cm step")
 	for i in 55: await get_tree().physics_frame
 	check(player.velocity.is_zero_approx() and player.is_on_floor(), "stop without drifting")
+	# Subir pegado a una pared aunque se mantenga dirección hacia ella.
+	block(Vector3(0, 1.5, 16.5), Vector3(12, 3, 1))
+	await place(Vector3(-2, 1.05, 15.45))
+	player.head.global_rotation.y -= 0.4
+	Input.action_press("Arriva")
+	for i in 36: await get_tree().physics_frame
+	Input.action_release("Arriva")
+	check(player.position.x > 0.3 and player.position.y > 1.31 and player.position.z < 15.51, "step beside wall %s" % player.position)
 	var ramp := StaticBody3D.new()
 	ramp.collision_layer = 2
 	ramp.position = Vector3(0,0.45,-10)

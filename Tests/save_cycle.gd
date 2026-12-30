@@ -1,11 +1,23 @@
 extends Node
 
+func tap(code: Key) -> void:
+	# El servidor limita las órdenes por reloj real incluso con --fixed-fps.
+	OS.delay_msec(90)
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		event.keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+
 func _ready() -> void:
-	if InputMap.action_get_events("spawn_cube")[0].physical_keycode != KEY_C or InputMap.action_get_events("grab_item")[0].physical_keycode != KEY_E:
+	if InputMap.action_get_events("spawn_cube")[0].physical_keycode != KEY_C or InputMap.action_get_events("grab_item")[0].physical_keycode != KEY_Q:
 		printerr("FAIL: physical key bindings")
 		get_tree().quit(1)
 		return
-	print("PASS: C/E key bindings")
+	print("PASS: C/Q key bindings")
 	var scene := load("res://Games/3D Shooter/Root3DGame.tscn") as PackedScene
 	var slot := "cycle_" + str(Time.get_ticks_usec())
 	var location := Vector3(21, 33, 5)
@@ -22,11 +34,7 @@ func _ready() -> void:
 			var player = world.get_node("Players").get_child(0)
 			player.global_position = Vector3(0, 40, 0)
 			player.gravity = 0.0
-			await get_tree().physics_frame
-			Input.action_press("spawn_cube")
-			await get_tree().physics_frame
-			await get_tree().physics_frame
-			Input.action_release("spawn_cube")
+			await tap(KEY_C)
 			await get_tree().create_timer(0.2).timeout
 			var item = ItemSpawner.held_item()
 			if not item:
@@ -35,6 +43,20 @@ func _ready() -> void:
 				return
 			print("PASS: real player spawn input")
 			key = item.persistent_id
+			item.gravity_scale = 0.0 # No perder el objetivo al esperar el enfriamiento en el aire.
+			await tap(KEY_Q)
+			await get_tree().create_timer(0.08).timeout
+			if ItemSpawner.held_item():
+				printerr("FAIL: Q drop")
+				get_tree().quit(1)
+				return
+			await tap(KEY_Q)
+			await get_tree().create_timer(0.15).timeout
+			if ItemSpawner.held_item() != item:
+				printerr("FAIL: Q regrab")
+				get_tree().quit(1)
+				return
+			print("PASS: Q drop and regrab")
 			var before: Vector3 = item.global_position
 			player.head.rotate_y(0.8)
 			box.gravity_scale = 0

@@ -1,9 +1,12 @@
 extends CharacterBody3D
 class_name Player3D
 
-const WALK_SPEED = 5.0
-const SPRINT_SPEED = 8.0
-const JUMP_VELOCITY = 4.8
+const Parkour := preload("res://Games/3D Shooter/Player/Parkour.gd")
+var motor := Parkour.new()
+# Instantánea continua: también sirve a quien se conecta a mitad del salto.
+var motion_state: int = Parkour.IDLE
+var motion_speed := 0.0
+var _jump_requested := false
 const SENSITIVITY = 0.005
 
 @export_range(0.05, 0.6, 0.01) var step_height := 0.35
@@ -27,8 +30,15 @@ func _enter_tree():
 		var id_de_red_real = NetworkManager.connected_players[mi_steam_id].peer_id
 		set_multiplayer_authority(id_de_red_real)
 		Id=id_de_red_real
+
+@onready var follow_arm: SpringArm3D = $Head/Head2/CamaraPlayer/FollowArm
+@onready var follow_camera: Camera3D = follow_arm.get_node("FollowCamera")
+
 func _ready():
+	follow_arm.add_excluded_object(get_rid())
+	follow_arm.process_mode = Node.PROCESS_MODE_DISABLED
 	add_to_group("physics_players")
+	_present()
 	if is_multiplayer_authority() and not NetworkManager.MenuPausa.visible:
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 	
@@ -64,22 +74,51 @@ func SincronizarNombre(nombre_recibido: String):
 	Iniciar(nombre_recibido)
 
 func Iniciar(Nombre: String):
-	# Etiqueta estándar
-	if has_node("Label3D"):
-		$Label3D.text = Nombre
-	
-	# Manejo seguro para las mallas de texto (evita que se comparta el recurso)
-	if has_node("Head/MeshInstance3D") and $Head/MeshInstance3D.mesh != null:
-		$Head/MeshInstance3D.mesh = $Head/MeshInstance3D.mesh.duplicate() # <- CRUCIAL
-		$Head/MeshInstance3D.mesh.text = Nombre
-	elif has_node("MeshInstance3D") and $MeshInstance3D.mesh != null:
-		$MeshInstance3D.mesh = $MeshInstance3D.mesh.duplicate() # <- CRUCIAL
-		$MeshInstance3D.mesh.text = Nombre
+	$Label3D.text = Nombre
+
+@onready var _standing_height: float = head.position.y
+
+func _physics_process(delta: float) -> void:
+	# El host también baja la cámara del cliente para el rayo de agarre.
+	var weight := 1.0 - exp(-16.0 * delta)
+	var height := _standing_height - (0.62 if motion_state == Parkour.SLIDE else 0.0)
+	head.position.y = lerpf(head.position.y, height, weight)
+	var bank := 0.0
+	if motion_state == Parkour.WALL_LEFT: bank = -0.10
+	if motion_state == Parkour.WALL_RIGHT: bank = 0.10
+	camera.rotation.z = lerpf(camera.rotation.z, bank, weight)
+
+func _process(_delta: float) -> void:
+	_present()
+
+func _present() -> void:
+	var local := is_multiplayer_authority()
+	$Label3D.visible = not local
+	$Avatar.present(clampi(motion_state, Parkour.IDLE, Parkour.DOUBLE_JUMP), motion_speed,
+		head.global_rotation.y, local and (not follow_camera.current or follow_arm.get_hit_length() < 0.55), name.to_int())
 
 @onready var head_2 = $Head/Head2
 
 func _unhandled_input(event):
 	if not is_multiplayer_authority():
+		return
+	# Mantener CamaraPlayer como origen del agarre en ambos modos.
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F5 and not NetworkManager.MenuPausa.visible:
+		if follow_camera.current:
+			camera.make_current()
+			follow_arm.process_mode = Node.PROCESS_MODE_DISABLED
+		else:
+			follow_arm.process_mode = Node.PROCESS_MODE_INHERIT
+			# Evitar la saturación de luz indirecta sin alterar el entorno compartido.
+			var env := get_world_3d().environment
+			if env and not follow_camera.environment:
+				follow_camera.environment = env.duplicate()
+				follow_camera.environment.sdfgi_enabled = false
+				follow_camera.environment.glow_enabled = false
+				follow_camera.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+				follow_camera.environment.ambient_light_color = Color(0.54, 0.58, 0.68)
+			follow_camera.make_current()
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode==2:
 		head.rotate_y(-event.relative.x * SENSITIVITY)
@@ -87,29 +126,23 @@ func _unhandled_input(event):
 		head_2.rotation.x = clamp(head_2.rotation.x, deg_to_rad(-80), deg_to_rad(80))
 		
 func Jump() -> void:
-	if is_on_floor():
-		velocity.y = JUMP_VELOCITY
+	_jump_requested = true
 
-func MoveInDirection(input_dir: Vector2, sprinting: bool, delta: float) -> void:
+func MoveInDirection(input_dir: Vector2, sprinting: bool, delta: float, jump_held := false, slide := false) -> void:
 	if not is_multiplayer_authority(): return
-	var grounded := is_on_floor() and velocity.y <= 0.0
-	if not is_on_floor(): velocity.y -= gravity * delta
 	var direction: Vector3 = head.global_basis * Vector3(input_dir.x, 0, input_dir.y)
-	var target := direction.limit_length() * (SPRINT_SPEED if sprinting else WALK_SPEED)
+	motor.tick(self, direction.limit_length(), sprinting, _jump_requested, jump_held, slide, delta)
+	_jump_requested = false
+	var grounded := is_on_floor() and velocity.y <= 0.0
 	var horizontal := Vector3(velocity.x, 0, velocity.z)
-	if grounded and not direction.is_zero_approx():
-		horizontal = target
-	else:
-		var response := 9.0 if grounded else 3.0
-		horizontal = horizontal.lerp(target, 1.0 - exp(-response * delta))
-		if horizontal.length_squared() < 0.0001: horizontal = Vector3.ZERO
-	velocity.x = horizontal.x
-	velocity.z = horizontal.z
 	var before := global_position.y
 	floor_snap_length = step_height + STEP_MARGIN if grounded else 0.0
 	if grounded and not horizontal.is_zero_approx():
 		_try_step(horizontal * delta)
 	move_and_slide()
+	motor.after_move(self)
+	motion_state = motor.state
+	motion_speed = Vector2(velocity.x, velocity.z).length()
 	# Suavizar la vista local, nunca la posición física replicada.
 	if grounded and is_on_floor():
 		var rise := global_position.y - before
@@ -133,7 +166,17 @@ func _try_step(motion: Vector3) -> void:
 	if test_move(start, up, _step_hit): up = _step_hit.get_travel()
 	if up.y <= STEP_MARGIN: return
 	var raised := start.translated(up)
-	if test_move(raised, motion): return
+	var step_velocity := velocity
+	if test_move(raised, motion, _step_hit):
+		# Una pared lateral no impide avanzar en paralelo a ella. Probar
+		# solo el recorrido libre, sin ganar velocidad ni saltar esquinas.
+		var normal := _step_hit.get_normal()
+		if absf(normal.y) >= walkable or not _step_hit.get_collider() is StaticBody3D: return
+		normal.y = 0.0
+		normal = normal.normalized()
+		motion = motion.slide(normal)
+		step_velocity = velocity.slide(normal)
+		if motion.length() <= safe_margin or test_move(raised, motion): return
 	if not test_move(raised.translated(motion), -up, _step_hit): return
 	if _step_hit.get_normal().y < walkable or not _step_hit.get_collider() is StaticBody3D: return
 	var rise := up.y + _step_hit.get_travel().y
@@ -141,6 +184,7 @@ func _try_step(motion: Vector3) -> void:
 	var lift := Vector3.UP * minf(up.y, rise + STEP_MARGIN)
 	if not test_move(start.translated(lift), motion):
 		global_position += lift
+		velocity = step_velocity
 
 func Interactuar():
 	if InteractCast.is_colliding():

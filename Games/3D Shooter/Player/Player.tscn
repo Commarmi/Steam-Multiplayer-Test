@@ -3,16 +3,12 @@
 [ext_resource type="Script" uid="uid://cjbqtl0ah8g1x" path="res://Games/3D Shooter/Player/Player.gd" id="1_01m4s"]
 [ext_resource type="Script" uid="uid://ca2riuhvrn2ms" path="res://Games/3D Shooter/Player/3d_input_handler.gd" id="2_3n17f"]
 
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_nj0i7"]
+[ext_resource type="PackedScene" path="res://Games/3D Shooter/Player/Avatar/Avatar.tscn" id="avatar"]
 
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_n2t3h"]
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_01m4s"]
-albedo_color = Color(0, 0, 0, 1)
-
-[sub_resource type="TextMesh" id="TextMesh_01m4s"]
-text = "Nombre Player"
-font_size = 21
+[sub_resource type="SphereShape3D" id="ViewProbe"]
+radius = 0.21
 
 [sub_resource type="SceneReplicationConfig" id="SceneReplicationConfig_01m4s"]
 properties/0/path = NodePath(".:position")
@@ -28,13 +24,19 @@ properties/3/path = NodePath("Head/Head2:rotation:x")
 properties/3/spawn = true
 properties/3/replication_mode = 1
 
+properties/4/path = NodePath(".:motion_state")
+properties/4/spawn = true
+properties/4/replication_mode = 1
+properties/5/path = NodePath(".:motion_speed")
+properties/5/spawn = true
+properties/5/replication_mode = 1
+
 [node name="Player" type="CharacterBody3D" unique_id=352733253]
 transform = Transform3D(-1, 0, 8.74228e-08, 0, 1, 0, -8.74228e-08, 0, -1, 0, 0, 0)
 collision_mask = 2
 script = ExtResource("1_01m4s")
 
-[node name="CSGMesh3D" type="CSGMesh3D" parent="." unique_id=500269767]
-mesh = SubResource("CapsuleMesh_nj0i7")
+[node name="Avatar" parent="." instance=ExtResource("avatar")]
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1596027699]
 shape = SubResource("CylinderShape3D_n2t3h")
@@ -44,21 +46,21 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.797836, 0)
 
 [node name="Head2" type="Node3D" parent="Head" unique_id=1996691537]
 
-[node name="CSGBox3D" type="CSGBox3D" parent="Head/Head2" unique_id=1584260014]
-transform = Transform3D(0.7125773, 0, 0, 0, 0.35357296, 0, 0, 0, 1.2394197, 0, -0.23036933, -0.2923802)
-material_override = SubResource("StandardMaterial3D_01m4s")
-size = Vector3(1, 1, 0.52819824)
-
 [node name="InteractCast" type="RayCast3D" parent="Head/Head2" unique_id=961795172]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.23704612, 0)
 target_position = Vector3(0, 0, -5)
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="Head/Head2" unique_id=1905967368]
-transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0.39946717, 0)
-mesh = SubResource("TextMesh_01m4s")
-
 [node name="CamaraPlayer" type="Camera3D" parent="Head/Head2" unique_id=315390766]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.13204098, 0)
+
+[node name="FollowArm" type="SpringArm3D" parent="Head/Head2/CamaraPlayer"]
+rotation = Vector3(-0.15, 0, 0)
+shape = SubResource("ViewProbe")
+collision_mask = 2
+spring_length = 3.6
+margin = 0.08
+
+[node name="FollowCamera" type="Camera3D" parent="Head/Head2/CamaraPlayer/FollowArm"]
 
 [node name="Label3D" type="Label3D" parent="." unique_id=526697949]
 transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 1.1654384, 0)

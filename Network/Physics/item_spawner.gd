@@ -97,12 +97,18 @@ func _physics_process(_delta: float) -> void:
 			_release(id)
 			_sync.publish_items()
 
+func _view(player: CharacterBody3D) -> Camera3D:
+	# Usar la cámara del actor solicitante, no la cámara activa del anfitrión.
+	if player is Player3D:
+		return player.camera
+	return player.get_node_or_null("Head/CamaraPlayer") as Camera3D
+
 func _act(player: CharacterBody3D, id: int, kind: String, in_hand: bool) -> bool:
 	if kind.is_empty() and held_item(id):
 		_release(id)
 		return true
 	if in_hand and held_item(id): return false
-	var cam := player.get_node_or_null("Head/CamaraPlayer") as Camera3D
+	var cam := _view(player)
 	if not cam: return false
 	var dir := -cam.global_basis.z.normalized()
 	var start := cam.global_position
@@ -150,7 +156,7 @@ func _instantiate(kind: String, key: String, pose: Transform3D, check_space: boo
 	return body
 
 func _carry(player: CharacterBody3D, body: Body) -> bool:
-	var cam := player.get_node_or_null("Head/CamaraPlayer") as Camera3D
+	var cam := _view(player)
 	if not cam or cam.global_position.distance_to(body.global_position) > REACH + 0.6: return false
 	var destination := cam.global_position - cam.global_basis.z.normalized() * HOLD_DISTANCE
 	var ray := PhysicsRayQueryParameters3D.create(cam.global_position, body.global_position, 0xffffffff, [player.get_rid(), body.get_rid()])
