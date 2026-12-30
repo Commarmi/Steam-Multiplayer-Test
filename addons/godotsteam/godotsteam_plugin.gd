@@ -18,13 +18,15 @@ func _disable_plugin() -> void:
 
 
 func _enter_tree() -> void:
+	# No updater dock during headless import: Steam may still be loading.
+	if DisplayServer.get_name() == "headless": return
 	print_rich("GodotSteam v%s | %s | %s" % [Steam.get_godotsteam_version(), link_changelog, link_website])
 	add_project_settings()
 	add_steamworks_dock()
 
 
 func _exit_tree() -> void:
-	remove_steamworks_dock()
+	if steamworks_dock: remove_steamworks_dock()
 
 
 func _make_visible(visible) -> void:

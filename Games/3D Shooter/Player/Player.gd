@@ -38,8 +38,8 @@ func _ready():
 		$Label3D.visible = false
 		
 		var mi_nombre = "Jugador Local"
-		if Engine.has_singleton("Steam"):
-			mi_nombre = Steam.getPersonaName()
+		if NetworkManager.connected_players.has(name.to_int()):
+			mi_nombre = NetworkManager.connected_players[name.to_int()].nombre
 			
 		# Me asigno el nombre a mí mismo
 		Iniciar(mi_nombre)

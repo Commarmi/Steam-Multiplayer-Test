@@ -20,6 +20,7 @@ var _received := false
 var _retry := 0.0
 
 func _ready() -> void:
+	if NetworkManager.local_debug: slot = "debug_local"
 	for body in get_parent().find_children("*", "RigidBody3D", true, false):
 		if body is Body: register_body(body)
 	multiplayer.peer_disconnected.connect(func(id): _clients.erase(id))

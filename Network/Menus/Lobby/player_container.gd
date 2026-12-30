@@ -24,6 +24,7 @@ func _ready() -> void:
 # FUNCIÓN DE INICIO (El Lobby llamará a esta función al crear el panel)
 # ==============================================================================
 func configurar_panel(datos_jugador: OnlinePlayer, soy_el_host: bool, id_del_host_de_la_sala: int) -> void:
+	nombre_player.disabled = NetworkManager.local_debug
 	mi_steam_id = datos_jugador.steam_id
 	nombre_player.text = datos_jugador.nombre
 	

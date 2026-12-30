@@ -10,12 +10,23 @@ class_name StarMenu
 func _ready() -> void:
 	# Escuchamos los resultados de búsqueda
 	NetworkManager.search_results_updated.connect(_on_search_results_received)
-	label.text=Steam.getPersonaName()
+	%DebugLocal.visible = OS.is_debug_build() and not NetworkManager.debug_child
+	$PanelContainer/VBoxContainer/Host.disabled = not NetworkManager.steam_ready
+	$PanelContainer/VBoxContainer/Search.disabled = not NetworkManager.steam_ready
+	label.text = Steam.getPersonaName() if NetworkManager.steam_ready else "Steam no disponible"
+	if NetworkManager.debug_child: label.text = "Conectando a la partida local…"
 	if NetworkManager.notice != "":
 		label.text = NetworkManager.notice
 		NetworkManager.notice = ""
 	# Escuchamos cuando la conexión a la sala es exitosa para cambiar de escena
 	NetworkManager.lobby_joined_success.connect(_go_to_lobby)
+
+func _on_debug_local_pressed() -> void:
+	%DebugLocal.disabled = true
+	var error: String = NetworkManager.start_local_debug()
+	if not error.is_empty():
+		label.text = error
+		%DebugLocal.disabled = false
 
 func _on_host_pressed() -> void:
 	NetworkManager.start_hosting()

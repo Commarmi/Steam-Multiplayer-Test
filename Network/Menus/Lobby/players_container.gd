@@ -26,11 +26,11 @@ func actualizar_lista_jugadores() -> void:
 	for child in player_list.get_children():
 		player_list.remove_child(child)
 		child.queue_free()
-	var roster := NetworkManager.connected_players
-	var host := NetworkManager.is_host()
+	var roster: Dictionary = NetworkManager.connected_players
+	var host: bool = NetworkManager.is_host()
 	kick_all.visible = host and roster.size() > 1
 	n_players.text = str(roster.size()) + "/4"
-	var owner_profile := NetworkManager._profile(1)
+	var owner_profile: OnlinePlayer = NetworkManager._profile(1)
 	for id in roster:
 		var row = player_container_template.duplicate()
 		row.visible = true

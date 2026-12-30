@@ -578,19 +578,25 @@ script = ExtResource("10_net")
 slot = "shooter_3d"
 
 [node name="Cube" parent="." unique_id=1390626315 instance=ExtResource("12_8m4lq")]
+persistent_id = "map_cube_01"
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.8164425, 1.6780165, 7.36479)
 
 [node name="Cube2" parent="." unique_id=492077204 instance=ExtResource("12_8m4lq")]
+persistent_id = "map_cube_02"
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.8164425, 1.6780165, 10.015343)
 
 [node name="Cube3" parent="." unique_id=1707306934 instance=ExtResource("12_8m4lq")]
+persistent_id = "map_cube_03"
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.8164425, 1.6780165, 12.436387)
 
 [node name="Cube4" parent="." unique_id=2130583687 instance=ExtResource("12_8m4lq")]
+persistent_id = "map_cube_04"
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.92552, 1.6780165, 12.436387)
 
 [node name="Cube5" parent="." unique_id=62698637 instance=ExtResource("12_8m4lq")]
+persistent_id = "map_cube_05"
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.92552, 1.6780165, 9.957491)
 
 [node name="Cube6" parent="." unique_id=992810724 instance=ExtResource("12_8m4lq")]
+persistent_id = "map_cube_06"
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.92552, 1.6780165, 7.231925)

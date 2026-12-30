@@ -78,13 +78,20 @@ layout_mode = 2
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
 size_flags_horizontal = 6
-text = "Buscar partidas"
+text = "Search"
 
 [node name="Host" type="Button" parent="PanelContainer/VBoxContainer" unique_id=836721687]
 custom_minimum_size = Vector2(100, 0)
 layout_mode = 2
 size_flags_horizontal = 6
-text = "Crear sala"
+text = "Host"
+
+[node name="DebugLocal" type="Button" parent="PanelContainer/VBoxContainer"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Debug local · 2 jugadores"
+
+[connection signal="pressed" from="PanelContainer/VBoxContainer/DebugLocal" to="." method="_on_debug_local_pressed"]
 
 [connection signal="pressed" from="PanelContainer/VBoxContainer/Search" to="." method="_on_search_pressed"]
 [connection signal="pressed" from="PanelContainer/VBoxContainer/Host" to="." method="_on_host_pressed"]

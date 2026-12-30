@@ -17,7 +17,7 @@ func _ready() -> void:
 	_show_panel(false)
 
 func _refresh() -> void:
-	var game := NetworkManager.active_game
+	var game: String = NetworkManager.active_game
 	var policy := "Entrada abierta" if NetworkManager.hot_join else "Entrada cerrada"
 	status.text = "En curso  ·  %s  ·  %s" % [game, policy] if game != "" else "Partida local"
 	hot_join.visible = NetworkManager.is_host() and game != ""

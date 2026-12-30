@@ -20,6 +20,14 @@ var _ack := {}
 var _removing := {}
 var match_world: Node
 var notice := ""
+var steam_ready := false
+const CREATING_LOBBY := -1
+var _pending_lobby_id := 0 # 0: libre, -1: creando, positivo: sala solicitada
+var local_debug := false
+var debug_child := false
+var _waiting_local := false
+const LOCAL_ADDRESS := "127.0.0.1"
+const CLIENT_FLAG := "--local-client"
 
 func is_host() -> bool:
 	var transport := multiplayer.multiplayer_peer
@@ -60,27 +68,68 @@ func _clear_match() -> void:
 func _ready() -> void:
 	MenuPausa=MenuPausa.instantiate()
 	add_child(MenuPausa)
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	var args := OS.get_cmdline_user_args()
+	if OS.is_debug_build() and args.has(CLIENT_FLAG):
+		debug_child = true
+		var index := args.find(CLIENT_FLAG) + 1
+		_connect_local.call_deferred(int(args[index]) if index < args.size() else 0)
+		return
 	var init_response: Dictionary = Steam.steamInitEx(false, APP_ID)
-	print("Steam Init: ", init_response)
-	
-	# Señales de Steam
+	steam_ready = init_response.get("status", -1) == 0
+	if not steam_ready: return
 	Steam.lobby_created.connect(_on_lobby_created)
 	Steam.lobby_match_list.connect(_on_lobby_match_list)
 	Steam.lobby_joined.connect(_on_lobby_joined)
 	Steam.join_requested.connect(_invite_accepted)
-	
-	# Señales de Godot Multiplayer
-	multiplayer.peer_connected.connect(_on_peer_connected)
-	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+func start_local_debug() -> String:
+	if not OS.is_debug_build() or debug_child or local_debug or current_lobby_id or _pending_lobby_id:
+		return "No se puede iniciar otra partida local"
+	var net := ENetMultiplayerPeer.new()
+	net.set_bind_ip(LOCAL_ADDRESS)
+	if net.create_server(0, 1) != OK: return "No se pudo abrir el servidor local"
+	cleanup_network(true)
+	multiplayer.multiplayer_peer = net
+	_register_self_player()
+	var args := PackedStringArray()
+	if OS.has_feature("editor"):
+		args.append_array(["--path", ProjectSettings.globalize_path("res://").trim_suffix("/")])
+	if DisplayServer.get_name() == "headless": args.append("--headless")
+	args.append_array(["--", CLIENT_FLAG, str(net.host.get_local_port())])
+	if OS.create_process(OS.get_executable_path(), args) < 0:
+		cleanup_network()
+		return "No se pudo abrir la segunda instancia"
+	iniciar_partida_rpc("3D Shooter")
+	_watch_local_start(net)
+	return ""
+
+func _connect_local(port: int) -> void:
+	local_debug = true
+	var net := ENetMultiplayerPeer.new()
+	if port <= 0 or port > 65535 or net.create_client(LOCAL_ADDRESS, port) != OK:
+		get_tree().quit(1)
+		return
+	multiplayer.connection_failed.connect(get_tree().quit.bind(1), CONNECT_ONE_SHOT)
+	multiplayer.multiplayer_peer = net
+	_watch_local_start(net)
+
+func _watch_local_start(net: ENetMultiplayerPeer) -> void:
+	_waiting_local = true
+	await get_tree().create_timer(30).timeout
+	if multiplayer.multiplayer_peer != net or not _waiting_local: return
+	_leave_to_menu("No se pudo conectar la segunda instancia")
 
 func _process(_delta: float) -> void:
-	Steam.run_callbacks()
+	if steam_ready and not local_debug: Steam.run_callbacks()
 
 # ==========================================
 # FUNCIÓN CENTRAL DE LIMPIEZA
 # ==========================================
-func cleanup_network() -> void:
+func cleanup_network(starting_local := false) -> void:
+	local_debug = starting_local
 	_clear_match()
 	print("Limpiando estado de la red...")
 	if multiplayer.multiplayer_peer != null:
@@ -95,8 +144,14 @@ func cleanup_network() -> void:
 # ==========================================
 # FUNCIONES QUE LLAMA EL MENU PRINCIPAL
 # ==========================================
+func _begin_lobby_request(target: int) -> bool:
+	if not steam_ready or debug_child or local_debug or current_lobby_id or _pending_lobby_id: return false
+	_pending_lobby_id = target
+	cleanup_network()
+	return true
+
 func start_hosting() -> void:
-	cleanup_network() # Limpiamos antes de crear por si acaso
+	if not _begin_lobby_request(CREATING_LOBBY): return
 	print("Creando lobby...")
 	Steam.createLobby(Steam.LOBBY_TYPE_PUBLIC, 4)
 
@@ -110,7 +165,7 @@ func _invite_accepted(lobby_id: int, _friend_id: int) -> void:
 	if not current_lobby_id and active_game.is_empty(): join_lobby_by_id(lobby_id)
 
 func join_lobby_by_id(lobby_id: int) -> void:
-	cleanup_network() # Limpiamos antes de unirnos
+	if lobby_id <= 0 or not _begin_lobby_request(lobby_id): return
 	print("Uniéndose al lobby: ", lobby_id)
 	Steam.joinLobby(lobby_id)
 
@@ -118,6 +173,8 @@ func join_lobby_by_id(lobby_id: int) -> void:
 # RESPUESTAS DE STEAM Y CONEXIÓN
 # ==========================================
 func _on_lobby_created(response: int, lobby_id: int) -> void:
+	if _pending_lobby_id != CREATING_LOBBY: return
+	_pending_lobby_id = 0
 	if response == 1:
 		current_lobby_id = lobby_id
 		Steam.setLobbyData(lobby_id, "game_guid", GAME_GUID_FILTER)
@@ -137,6 +194,8 @@ func _on_lobby_match_list(lobbies: Array) -> void:
 	search_results_updated.emit(lobbies)
 
 func _on_lobby_joined(lobby_id: int, _permissions: int, _locked: bool, response: int) -> void:
+	if lobby_id <= 0 or _pending_lobby_id != lobby_id: return
+	_pending_lobby_id = 0
 	if response == 1:
 		current_lobby_id = lobby_id
 		var host_steam_id: int = Steam.getLobbyOwner(lobby_id)
@@ -167,6 +226,9 @@ func _on_peer_disconnected(id_red: int) -> void:
 	player_list_updated.emit()
 
 func _on_server_disconnected() -> void:
+	if debug_child:
+		get_tree().quit()
+		return
 	if not current_lobby_id:
 		if not active_game.is_empty(): _leave_to_menu("Conexión cerrada")
 		return
@@ -210,8 +272,8 @@ func _reconnect_to_new_host(new_host_steam_id: int) -> void:
 # GESTION DE RECURSOS (RPCs - HANDSHAKE CORREGIDO)
 # ==========================================
 func _register_self_player() -> void:
-	var mi_id = Steam.getSteamID()
-	var mi_nombre = Steam.getPersonaName()
+	var mi_id = Steam.getSteamID() if steam_ready and not local_debug else 1
+	var mi_nombre = Steam.getPersonaName() if steam_ready and not local_debug else "Jugador 1"
 	var mi_peer_id = multiplayer.get_unique_id() 
 	
 	var mi_perfil = OnlinePlayer.new()
@@ -222,7 +284,10 @@ func _register_self_player() -> void:
 
 func _on_peer_connected(id_red: int) -> void:
 	if not multiplayer.is_server() and id_red == 1:
-		registrar_nuevo_jugador.rpc_id(1, Steam.getSteamID(), Steam.getPersonaName())
+		if local_debug:
+			registrar_nuevo_jugador.rpc_id(1, 2, "Jugador 2")
+		else:
+			registrar_nuevo_jugador.rpc_id(1, Steam.getSteamID(), Steam.getPersonaName())
 
 func _profile(id: int) -> OnlinePlayer:
 	for p in connected_players.values():
@@ -314,6 +379,7 @@ func _publish_visibility() -> void:
 
 @rpc("authority", "reliable")
 func _enable_sync(ids: Array) -> void:
+	if local_debug and ids.size() == 2: _waiting_local = false
 	if is_instance_valid(match_world): match_world.enable_movement(ids)
 
 func kick_player(target_steam_id: int) -> void:
@@ -340,6 +406,9 @@ func _force_disconnect_and_leave(reason: String) -> void:
 	_leave_to_menu.call_deferred(reason)
 
 func _leave_to_menu(reason: String) -> void:
+	if debug_child:
+		get_tree().quit()
+		return
 	notice = reason
 	if current_lobby_id > 0: Steam.leaveLobby(current_lobby_id)
 	cleanup_network()
@@ -425,6 +494,9 @@ func estan_todos_listos() -> bool:
 	return true
 
 func PlayerLeave():
+	if debug_child:
+		get_tree().quit()
+		return
 	if current_lobby_id > 0:
 		if multiplayer.is_server():
 			# BUG 3 FIX: Hacemos la sala invisible/cerrada antes de salir para que nadie más la encuentre

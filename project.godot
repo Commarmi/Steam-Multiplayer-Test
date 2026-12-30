@@ -288,7 +288,7 @@ common/physics_interpolation=true
 
 [rendering]
 
-rendering_device/driver.windows="d3d12"
+rendering_device/driver.windows="vulkan"
 anti_aliasing/quality/msaa_2d=3
 anti_aliasing/quality/msaa_3d=3
 
